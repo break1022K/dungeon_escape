@@ -1,11 +1,13 @@
 """
 game/game.py - 게임 전체 진행 (④ 게임 진행·전투 담당)
 
-메인 메뉴 → 캐릭터 선택 → 층마다 캠프 [전투/가방/상점/상태] → 5층 보스 → 엔딩 → 기록 저장
+메인 메뉴(새 게임/불러오기) → 캐릭터 선택 → 층마다 캠프 [전투/가방/상점/상태/저장] → 5층 보스 → 엔딩 → 기록 저장
 """
 from characters import JOBS, create_player
 from monsters import create_monsters, BOSS_FLOOR
 from shop import Shop, record
+import savegame
+from savegame import SaveError
 from core.ui import clear, say, pause, ask_number, ask_yes_no, josa, hp_bar, LINE, THIN
 from game.battle import Battle, WIN, LOSE, RUN, use_item_menu
 
@@ -58,18 +60,21 @@ class Game:
             clear()
             print(TITLE)
             print("   1. 새 게임")
-            print("   2. 게임 방법")
-            print("   3. 명예의 전당")
+            print("   2. 💾 불러오기")
+            print("   3. 게임 방법")
+            print("   4. 명예의 전당")
             print("   0. 종료")
-            pick = ask_number("\n   > ", 0, 3)
+            pick = ask_number("\n   > ", 0, 4)
 
             if pick == 1:
                 self.new_game()
             elif pick == 2:
+                self.load_game()
+            elif pick == 3:
                 clear()
                 print(HOW_TO_PLAY)
                 pause("Enter를 눌러 돌아가기")
-            elif pick == 3:
+            elif pick == 4:
                 clear()
                 record.show_ranking()
                 pause("Enter를 눌러 돌아가기")
@@ -81,10 +86,89 @@ class Game:
         self.player = self._create_player()
         self.floor = 1
         self._intro()
+        self._adventure()
+
+    def load_game(self):
+        """세이브 슬롯을 골라 이어서 하기"""
+        msg = ""
+        while True:
+            clear()
+            print(f"\n{LINE}\n  💾 불러오기\n{LINE}")
+            self._print_slots()
+            delete_pick = savegame.MAX_SLOTS + 1
+            print(f"\n   {delete_pick}. 🗑  세이브 삭제")
+            print("   0. 돌아가기")
+            if msg:
+                print(f"\n  ▶ {msg}")
+            slot = ask_number("\n  몇 번 슬롯을 불러올까요? > ", 0, delete_pick)
+            if slot == 0:
+                return
+            if slot == delete_pick:
+                msg = self._delete_menu()
+                continue
+            try:
+                self.player, self.floor = savegame.load_game(slot)
+            except SaveError as e:
+                msg = f"❌ {e}"
+                continue
+            say(f"\n  📂 {josa(self.player.name, '이/가')} {self.floor}층 캠프에서 깨어났다!")
+            pause()
+            self._adventure()
+            return
+
+    def _adventure(self):
+        """캠프 → 전투 반복 → 엔딩 → 기록 저장"""
         cleared = self._play()
         self._ending(cleared)
         floor = MAX_FLOOR if cleared else self.floor
         record.save_record(self.player.name, self.player.job, floor, cleared, self.player.level)
+
+    # ───────────── 세이브 ─────────────
+    @staticmethod
+    def _print_slots():
+        saves = savegame.list_saves()
+        for slot in range(1, savegame.MAX_SLOTS + 1):
+            s = saves.get(slot)
+            if s is None:
+                print(f"   {slot}. (빈 슬롯)")
+            else:
+                print(f"   {slot}. {s['name']} [{s['job']}] Lv.{s['level']} | "
+                      f"{s['floor']}층 | {s['gold']}G | {s['saved_at']}")
+
+    def _delete_menu(self):
+        """세이브 슬롯 삭제. 결과 메시지를 돌려준다."""
+        saves = savegame.list_saves()
+        if not saves:
+            return "삭제할 세이브가 없어요."
+        slot = ask_number("\n  몇 번 슬롯을 삭제할까요? (0: 취소) > ", 0, savegame.MAX_SLOTS)
+        if slot == 0:
+            return ""
+        if slot not in saves:
+            return f"{slot}번 슬롯은 이미 비어 있어요."
+        if not ask_yes_no(f"  {saves[slot]['name']}의 {slot}번 세이브를 정말 삭제할까요? (y/n) > "):
+            return "삭제를 취소했어요."
+        try:
+            savegame.delete_save(slot)
+        except SaveError as e:
+            return f"❌ {e}"
+        return f"🗑  {slot}번 슬롯을 삭제했어요."
+
+    def _save_menu(self):
+        """캠프에서 저장. 결과 메시지를 돌려준다."""
+        clear()
+        print(f"\n{LINE}\n  💾 저장하기\n{LINE}")
+        self._print_slots()
+        print("\n   0. 돌아가기")
+        slot = ask_number("\n  몇 번 슬롯에 저장할까요? > ", 0, savegame.MAX_SLOTS)
+        if slot == 0:
+            return ""
+        if slot in savegame.list_saves() and not ask_yes_no(f"  {slot}번 슬롯을 덮어쓸까요? (y/n) > "):
+            return "저장을 취소했어요."
+        try:
+            savegame.save_game(slot, self.player, self.floor)
+        except SaveError as e:
+            return f"❌ {e}"
+        return f"💾 {slot}번 슬롯에 저장했어요!"
 
     # ───────────── 캐릭터 생성 ─────────────
     def _create_player(self):
@@ -155,8 +239,9 @@ class Game:
             print("   2. 🎒 가방")
             print("   3. 🏪 상점")
             print("   4. 📜 상태 보기")
+            print("   5. 💾 저장하기")
             print("   0. 포기하기")
-            pick = ask_number("\n  > ", 0, 4)
+            pick = ask_number("\n  > ", 0, 5)
 
             if pick == 1:
                 return "battle"
@@ -166,6 +251,8 @@ class Game:
                 self.shop.open(self.player)
             elif pick == 4:
                 self._show_status()
+            elif pick == 5:
+                msg = self._save_menu()
             elif ask_yes_no("\n  정말 포기할까요? (y/n) > "):
                 return "quit"
 

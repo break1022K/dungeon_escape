@@ -254,6 +254,16 @@ class Player(Unit):
             self.__exp -= EXP_PER_LEVEL
             self._level_up()
 
+    def restore_progress(self, level, exp):
+        """세이브 파일을 불러올 때만 사용: 레벨·경험치를 그대로 되돌린다."""
+        if not isinstance(level, int) or level < 1:
+            raise ValueError("레벨은 1 이상의 정수여야 해요.")
+        if not isinstance(exp, int) or not 0 <= exp < EXP_PER_LEVEL:
+            raise ValueError(f"경험치는 0 ~ {EXP_PER_LEVEL - 1} 사이여야 해요.")
+        self.__level = level
+        self.__exp = exp
+        self.__burrowed = False
+
     def _level_up(self):
         self.__level += 1
         self.max_hp += 12

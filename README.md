@@ -23,6 +23,7 @@ Python 3.8 이상, 외부 라이브러리 필요 없음.
 - 층의 몬스터를 모두 쓰러뜨리면 다음 층으로. 내려갈 때 앞니 재생, HP 30%·MP 50% 회복
 - 5층 보스 **오크 대족장**을 쓰러뜨리면 탈출 성공. 결과는 `data/records.txt` 랭킹에 저장
 - 캠프의 상점에서 물약·직업 전용 무기 구매. **불사조 깃털**은 쓰러질 때 자동 부활
+- 캠프에서 **💾 저장하기**(슬롯 3개), 메인 메뉴에서 **💾 불러오기**(세이브 삭제도 여기서). 세이브는 `data/savegame.db`(SQLite)에 저장
 
 ## 폴더 구조
 
@@ -60,6 +61,11 @@ dungeon_escape/
 │   ├── shop.py              # Shop
 │   └── record.py            # 플레이 기록, 랭킹
 │
+├── savegame/                # 세이브 파일 (SQLite, 파이썬 내장 sqlite3)
+│   ├── __init__.py
+│   └── save_db.py           # save_game, load_game, list_saves, delete_save
+│
 └── data/                    # ⑤ (5인 팀만)
-    └── records.txt          # 랭킹 저장 파일
+    ├── records.txt          # 랭킹 저장 파일
+    └── savegame.db          # 세이브 DB (실행 시 자동 생성, git 제외)
 ```

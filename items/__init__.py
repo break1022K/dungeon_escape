@@ -15,6 +15,7 @@ from items.item import (
     Revive,
     Weapon,
     create_item,
+    find_item_id,
     get_item_ids,
     CLASS_DISPLAY_NAMES,
     ItemUseError,
@@ -26,6 +27,6 @@ from items.inventory import Inventory, InventorySlot
 __all__ = [
     "Item", "Potion", "ManaPotion", "Revive", "Weapon",
     "Inventory", "InventorySlot",
-    "create_item", "get_item_ids", "CLASS_DISPLAY_NAMES",
+    "create_item", "find_item_id", "get_item_ids", "CLASS_DISPLAY_NAMES",
     "ItemUseError", "InventoryFullError", "ItemNotFoundError",
 ]
