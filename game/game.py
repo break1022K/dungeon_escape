@@ -1,11 +1,15 @@
 """
 game/game.py - 게임 전체 진행 (④ 게임 진행·전투 담당)
 
-메인 메뉴 → 캐릭터 선택 → 층마다 캠프 [전투/가방/상점/상태] → 5층 보스 → 엔딩 → 기록 저장
+메인 메뉴(새 게임/불러오기) → 캐릭터 선택 → 층마다 캠프 [전투/가방/상점/상태/저장] → 5층 보스 → 엔딩 → 기록 저장
 """
+from collections import Counter
+
 from characters import JOBS, create_player
-from monsters import create_monsters, BOSS_FLOOR
+from monsters import create_monsters, BOSS_FLOOR, MONSTER_NAMES, monster_db
 from shop import Shop, record
+import savegame
+from savegame import SaveError
 from core.ui import clear, say, pause, ask_number, ask_yes_no, josa, hp_bar, LINE, THIN
 from game.battle import Battle, WIN, LOSE, RUN, use_item_menu
 
@@ -50,6 +54,7 @@ class Game:
     def __init__(self):
         self.player = None
         self.floor = 1
+        self.kills = Counter()      # 이번 모험의 처치 수 {몬스터코드: 마릿수}
         self.shop = Shop()
 
     # ───────────── 메인 메뉴 ─────────────
@@ -58,20 +63,24 @@ class Game:
             clear()
             print(TITLE)
             print("   1. 새 게임")
-            print("   2. 게임 방법")
-            print("   3. 명예의 전당")
+            print("   2. 💾 불러오기")
+            print("   3. 게임 방법")
+            print("   4. 명예의 전당")
             print("   0. 종료")
-            pick = ask_number("\n   > ", 0, 3)
+            pick = ask_number("\n   > ", 0, 4)
 
             if pick == 1:
                 self.new_game()
             elif pick == 2:
+                self.load_game()
+            elif pick == 3:
                 clear()
                 print(HOW_TO_PLAY)
                 pause("Enter를 눌러 돌아가기")
-            elif pick == 3:
+            elif pick == 4:
                 clear()
                 record.show_ranking()
+                self._show_bestiary()
                 pause("Enter를 눌러 돌아가기")
             else:
                 print("\n  다음 모험에서 만나요! 🐾\n")
@@ -80,11 +89,92 @@ class Game:
     def new_game(self):
         self.player = self._create_player()
         self.floor = 1
+        self.kills = Counter()
         self._intro()
+        self._adventure()
+
+    def load_game(self):
+        """세이브 슬롯을 골라 이어서 하기"""
+        msg = ""
+        while True:
+            clear()
+            print(f"\n{LINE}\n  💾 불러오기\n{LINE}")
+            self._print_slots()
+            delete_pick = savegame.MAX_SLOTS + 1
+            print(f"\n   {delete_pick}. 🗑  세이브 삭제")
+            print("   0. 돌아가기")
+            if msg:
+                print(f"\n  ▶ {msg}")
+            slot = ask_number("\n  몇 번 슬롯을 불러올까요? > ", 0, delete_pick)
+            if slot == 0:
+                return
+            if slot == delete_pick:
+                msg = self._delete_menu()
+                continue
+            try:
+                self.player, self.floor, self.kills = savegame.load_game(slot)
+            except SaveError as e:
+                msg = f"❌ {e}"
+                continue
+            say(f"\n  📂 {josa(self.player.name, '이/가')} {self.floor}층 캠프에서 깨어났다!")
+            pause()
+            self._adventure()
+            return
+
+    def _adventure(self):
+        """캠프 → 전투 반복 → 엔딩 → 기록 저장"""
         cleared = self._play()
         self._ending(cleared)
         floor = MAX_FLOOR if cleared else self.floor
-        record.save_record(self.player.name, self.player.job, floor, cleared, self.player.level)
+        record.save_record(self.player.name, self.player.job, floor, cleared, self.player.level,
+                           kills=sum(self.kills.values()))
+
+    # ───────────── 세이브 ─────────────
+    @staticmethod
+    def _print_slots():
+        saves = savegame.list_saves()
+        for slot in range(1, savegame.MAX_SLOTS + 1):
+            s = saves.get(slot)
+            if s is None:
+                print(f"   {slot}. (빈 슬롯)")
+            else:
+                print(f"   {slot}. {s['name']} [{s['job']}] Lv.{s['level']} | "
+                      f"{s['floor']}층 | {s['gold']}G | {s['saved_at']}")
+
+    def _delete_menu(self):
+        """세이브 슬롯 삭제. 결과 메시지를 돌려준다."""
+        saves = savegame.list_saves()
+        if not saves:
+            return "삭제할 세이브가 없어요."
+        slot = ask_number("\n  몇 번 슬롯을 삭제할까요? (0: 취소) > ", 0, savegame.MAX_SLOTS)
+        if slot == 0:
+            return ""
+        if slot not in saves:
+            return f"{slot}번 슬롯은 이미 비어 있어요."
+        if not ask_yes_no(f"  {saves[slot]['name']}의 {slot}번 세이브를 정말 삭제할까요? (y/n) > "):
+            return "삭제를 취소했어요."
+        try:
+            savegame.delete_save(slot)
+        except SaveError as e:
+            return f"❌ {e}"
+        return f"🗑  {slot}번 슬롯을 삭제했어요."
+
+    def _save_menu(self):
+        """캠프에서 저장. 결과 메시지를 돌려준다."""
+        clear()
+        print(f"\n{LINE}\n  💾 저장하기\n{LINE}")
+        self._print_slots()
+        print("\n   0. 돌아가기")
+        slot = ask_number("\n  몇 번 슬롯에 저장할까요? > ", 0, savegame.MAX_SLOTS)
+        if slot == 0:
+            return ""
+        if slot in savegame.list_saves() and not ask_yes_no(f"  {slot}번 슬롯을 덮어쓸까요? (y/n) > "):
+            return "저장을 취소했어요."
+        try:
+            savegame.save_game(slot, self.player, self.floor, self.kills)
+        except SaveError as e:
+            return f"❌ {e}"
+        return f"💾 {slot}번 슬롯에 저장했어요!"
 
     # ───────────── 캐릭터 생성 ─────────────
     def _create_player(self):
@@ -122,6 +212,7 @@ class Game:
 
             monsters = create_monsters(self.floor)
             result = Battle(self.player, monsters, self.floor).run()
+            self._record_kills(monsters)        # 승리·도망·패배 모두 쓰러뜨린 만큼 기록
 
             if result == LOSE:
                 return False
@@ -130,6 +221,30 @@ class Game:
                     return True
                 self._next_floor()
             # RUN 이면 같은 층에 머무름 (다음 전투 때 몬스터가 새로 등장)
+
+    def _record_kills(self, monsters):
+        """전투에서 쓰러뜨린 몬스터를 이번 모험 처치 수 + DB 처치 기록에 남긴다."""
+        for m in monsters:
+            if not m.is_alive():
+                self.kills[m.code] += 1
+                monster_db.save_kill(self.player.name, m, self.floor)
+
+    @staticmethod
+    def _kills_text(kills):
+        """{"goblin": 3, "orc": 1} → '고블린 3 / 오크 1'"""
+        parts = [f"{MONSTER_NAMES.get(code, code)} {n}"
+                 for code, n in sorted(kills.items(), key=lambda kv: -kv[1]) if n > 0]
+        return " / ".join(parts) if parts else "없음"
+
+    def _show_bestiary(self):
+        """명예의 전당 아래: 모든 플레이의 몬스터별 누적 처치 수"""
+        totals = monster_db.kill_totals()
+        print("\n  📖 몬스터 도감 (모든 원정대의 누적 처치)\n")
+        if not totals:
+            print("  아직 쓰러뜨린 몬스터가 없어요.")
+            return
+        for code, name in MONSTER_NAMES.items():
+            print(f"  {name:<8} {totals.get(code, 0):>4}마리")
 
     def _next_floor(self):
         self.floor += 1
@@ -155,8 +270,9 @@ class Game:
             print("   2. 🎒 가방")
             print("   3. 🏪 상점")
             print("   4. 📜 상태 보기")
+            print("   5. 💾 저장하기")
             print("   0. 포기하기")
-            pick = ask_number("\n  > ", 0, 4)
+            pick = ask_number("\n  > ", 0, 5)
 
             if pick == 1:
                 return "battle"
@@ -166,6 +282,8 @@ class Game:
                 self.shop.open(self.player)
             elif pick == 4:
                 self._show_status()
+            elif pick == 5:
+                msg = self._save_menu()
             elif ask_yes_no("\n  정말 포기할까요? (y/n) > "):
                 return "quit"
 
@@ -191,7 +309,8 @@ class Game:
         print(f"  특수 기술 : {p.special_name} - {p.special_desc} (MP {p.special_cost})")
         print(f"  땅속 숨기 : MP {p.burrow_cost}")
         print(f"  장착 무기 : {p.weapon if p.weapon else '없음'}")
-        print(f"  골드      : {p.gold}G\n")
+        print(f"  골드      : {p.gold}G")
+        print(f"  처치 기록 : {self._kills_text(self.kills)}\n")
         p.inventory.show()
         pause("Enter를 눌러 돌아가기")
 
@@ -208,5 +327,7 @@ class Game:
             say("\n  💀  GAME OVER  💀\n")
             say(f"  {p.name}의 모험은 {self.floor}층에서 끝났다...")
         print(f"\n  최종 기록: Lv.{p.level} / {self.floor}층 / {p.gold}G")
+        print(f"  쓰러뜨린 몬스터: {self._kills_text(self.kills)} "
+              f"(총 {sum(self.kills.values())}마리)")
         print(LINE)
         pause()

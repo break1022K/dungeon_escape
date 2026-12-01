@@ -399,7 +399,20 @@ def create_item(item_id):
     factory = _ITEM_FACTORIES.get(item_id)
     if factory is None:
         raise ItemNotFoundError(f"'{item_id}'(이)라는 아이템은 도감에 없습니다.")
-    return factory()   # lambda 를 호출 → 새 아이템 객체 생성
+    item = factory()   # lambda 를 호출 → 새 아이템 객체 생성
+    item.item_id = item_id   # 세이브 파일에 저장할 때 쓰는 도감 ID
+    return item
+
+
+def find_item_id(item):
+    """아이템 객체의 도감 ID를 돌려준다. (세이브 저장용, 못 찾으면 None)"""
+    item_id = getattr(item, "item_id", None)
+    if item_id in _ITEM_FACTORIES:
+        return item_id
+    for key, factory in _ITEM_FACTORIES.items():     # 예전 객체: 이름으로 찾기
+        if factory().is_same_kind(item):
+            return key
+    return None
 
 
 def get_item_ids(category=None):

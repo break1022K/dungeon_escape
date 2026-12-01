@@ -25,6 +25,7 @@ FLOOR_SCALE = 0.15      # 층이 1 올라갈 때마다 몬스터 능력치 15%�
 # Monster : 모든 몬스터의 부모 클래스 (Unit 상속)
 # =========================================================
 class Monster(Unit):
+    code = None          # 처치 기록(DB)에 쓰는 몬스터 종류 코드
     is_boss = False
 
     def __init__(self, name, hp, atk, defense, exp, gold, floor=1):
@@ -58,6 +59,8 @@ class Monster(Unit):
 # Goblin : 약하지만 재빠름 → 30% 확률로 2연속 공격
 # =========================================================
 class Goblin(Monster):
+    code = "goblin"
+
     def __init__(self, name="고블린", floor=1):
         super().__init__(name, hp=30, atk=12, defense=1, exp=25, gold=12, floor=floor)
 
@@ -73,6 +76,8 @@ class Goblin(Monster):
 # Orc : 균형형 → HP가 40% 이하가 되면 분노해서 공격력 증가 (1번만)
 # =========================================================
 class Orc(Monster):
+    code = "orc"
+
     def __init__(self, name="오크", floor=1):
         super().__init__(name, hp=50, atk=15, defense=3, exp=40, gold=22, floor=floor)
         self.enraged = False
@@ -89,6 +94,8 @@ class Orc(Monster):
 # Ogre : 느리지만 강력 → 3번째 공격마다 '내려찍기'(데미지 2배)
 # =========================================================
 class Ogre(Monster):
+    code = "ogre"
+
     def __init__(self, name="오우거", floor=1):
         super().__init__(name, hp=80, atk=18, defense=4, exp=60, gold=35, floor=floor)
         self.turn_count = 0
@@ -110,6 +117,7 @@ class Ogre(Monster):
 #   - 2페이즈: 공격력 증가 + 40% 확률로 '전쟁 도끼 휘두르기'(1.5배)
 # =========================================================
 class Boss(Monster):
+    code = "boss"
     is_boss = True
 
     def __init__(self, name="오크 대족장", floor=BOSS_FLOOR):
@@ -128,6 +136,13 @@ class Boss(Monster):
             return self.strike(target, self.roll(int(self.atk * 1.5)))
 
         return super().attack(target)
+
+
+# =========================================================
+# 몬스터 코드 → 클래스 / 화면 이름 (처치 기록·도감 표시용)
+# =========================================================
+MONSTER_CLASSES = {cls.code: cls for cls in (Goblin, Orc, Ogre, Boss)}
+MONSTER_NAMES = {"goblin": "고블린", "orc": "오크", "ogre": "오우거", "boss": "오크 대족장"}
 
 
 # =========================================================
