@@ -1,59 +1,67 @@
 """
 shop/record.py - 플레이 기록 / 랭킹 (⑤ 상점·기록 담당)
 
-data/records.txt 에 한 줄씩 저장한다.
-    날짜|이름|직업|레벨|도달층|클리어(1/0)
+data/records.db (SQLite) 의 records 테이블에 저장한다.
 """
 import os
+import sqlite3
 from datetime import datetime
 
-RECORD_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                           "data", "records.txt")
-SEP = "|"
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DB_FILE = os.path.join(BASE_DIR, "data", "records.db")
+
+
+def _connect():
+    """DB에 연결하고, 테이블이 없으면 만든다."""
+    os.makedirs(os.path.dirname(DB_FILE), exist_ok=True)
+    conn = sqlite3.connect(DB_FILE)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS records (
+            id      INTEGER PRIMARY KEY AUTOINCREMENT,
+            date    TEXT,
+            name    TEXT,
+            job     TEXT,
+            level   INTEGER,
+            floor   INTEGER,
+            cleared INTEGER
+        )
+    """)
+    return conn
 
 
 def save_record(name, job, floor, cleared, level=1):
-    """플레이 결과 한 줄 저장. 파일 오류가 나도 게임은 멈추지 않는다."""
-    name = str(name).replace(SEP, "/")
-    line = SEP.join([
-        datetime.now().strftime("%Y-%m-%d %H:%M"),
-        name, str(job), str(level), str(floor), "1" if cleared else "0",
-    ])
+    """플레이 결과 한 줄 저장. DB 오류가 나도 게임은 멈추지 않는다."""
     try:
-        os.makedirs(os.path.dirname(RECORD_FILE), exist_ok=True)
-        with open(RECORD_FILE, "a", encoding="utf-8") as f:
-            f.write(line + "\n")
-    except OSError as e:
+        conn = _connect()
+        conn.execute(
+            "INSERT INTO records (date, name, job, level, floor, cleared) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (datetime.now().strftime("%Y-%m-%d %H:%M"),
+             str(name), str(job), level, floor, 1 if cleared else 0),
+        )
+        conn.commit()
+        conn.close()
+    except sqlite3.Error as e:
         print(f"  (기록 저장 실패: {e})")
 
 
-def load_records():
-    """저장된 기록을 딕셔너리 리스트로. 깨진 줄은 건너뛴다."""
-    records = []
-    try:
-        with open(RECORD_FILE, encoding="utf-8") as f:
-            for line in f:
-                parts = line.strip().split(SEP)
-                if len(parts) != 6:
-                    continue
-                try:
-                    records.append({
-                        "date": parts[0], "name": parts[1], "job": parts[2],
-                        "level": int(parts[3]), "floor": int(parts[4]),
-                        "cleared": parts[5] == "1",
-                    })
-                except ValueError:
-                    continue
-    except FileNotFoundError:
-        pass
-    return records
-
-
 def get_ranking(limit=10):
-    """클리어 > 도달층 > 레벨 순으로 정렬"""
-    records = load_records()
-    records.sort(key=lambda r: (r["cleared"], r["floor"], r["level"]), reverse=True)
-    return records[:limit]
+    """클리어 > 도달층 > 레벨 순으로 정렬 (정렬을 SQL이 해 준다)"""
+    try:
+        conn = _connect()
+        rows = conn.execute(
+            "SELECT date, name, job, level, floor, cleared FROM records "
+            "ORDER BY cleared DESC, floor DESC, level DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        conn.close()
+    except sqlite3.Error:
+        return []
+    return [
+        {"date": r[0], "name": r[1], "job": r[2],
+         "level": r[3], "floor": r[4], "cleared": r[5] == 1}
+        for r in rows
+    ]
 
 
 def show_ranking(limit=10):
